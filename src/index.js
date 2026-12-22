@@ -5,8 +5,8 @@ import { config, redirectUri } from './config.js';
 import { loadState, getState, saveState, markReplied, hasReplied, bumpPostsToday, postsToday } from './state.js';
 import { auth, authorizeUrl, newVerifier, challengeOf, exchangeCode, refreshAccessToken, currentRefreshToken, getMe, getMentions, postTweet, RateLimitError } from './x.js';
 import { fetchState, fetchReport, latestByMint, normalizeReport, siteScoreOf } from './userzero.js';
-import { analyzeCA, extractCAs } from './analyze.js';
-import { formatReply, formatAutoTweet, formatPulse, xLength } from './format.js';
+import { analyzeCA, extractCAs, asksUserZeroScore, userZeroSelfScore } from './analyze.js';
+import { formatReply, formatAutoTweet, formatPulse, formatNoCaPrompt, xLength } from './format.js';
 
 loadState();
 
@@ -39,18 +39,29 @@ function computeMode() {
 
 // ---------------- mention replies ----------------
 function mentionText(m, includes) {
-  let text = m.note_tweet?.text || m.text || '';
-  for (const ref of m.referenced_tweets || []) {
-    const parent = (includes?.tweets || []).find((t) => t.id === ref.id);
-    if (parent) text += '\n' + (parent.note_tweet?.text || parent.text || '');
-    for (const u of parent?.entities?.urls || []) text += '\n' + (u.expanded_url || '');
+  const full = (t) => {
+    let x = t.note_tweet?.text || t.text || '';
+    for (const u of t.entities?.urls || []) x += '\n' + (u.expanded_url || u.unwound_url || '');
+    return x;
+  };
+  const parts = [full(m)];
+  const refs = [...(m.referenced_tweets || [])].sort((a, b) => (a.type === 'replied_to' ? 0 : 1) - (b.type === 'replied_to' ? 0 : 1));
+  for (const ref of refs) {
+    if (ref.type !== 'replied_to' && ref.type !== 'quoted') continue; // parent tweet + quoted tweet
+    const t = (includes?.tweets || []).find((x) => x.id === ref.id);
+    if (t) parts.push(full(t));
   }
-  for (const u of m.entities?.urls || []) text += '\n' + (u.expanded_url || '');
-  return text;
+  return parts.join('\n');
 }
 
 export async function buildReplyForText(text) {
   const cas = extractCAs(text);
+  // $USERZERO itself, or a question about User Zero's own score with no other CA -> confirmed 94/100.
+  const others = cas.filter((c) => c !== userZeroSelfScore().mint);
+  if (cas.includes(userZeroSelfScore().mint) || (!others.length && asksUserZeroScore(text))) {
+    const a = userZeroSelfScore();
+    return { ca: a.mint, analysis: a, reply: formatReply(a) };
+  }
   for (const ca of cas) {
     const a = await analyzeCA(ca);
     if (a.status === 'Not found' && cas.length > 1) continue;
@@ -70,17 +81,18 @@ async function pollMentions() {
   for (const m of [...mentions].reverse()) {
     status.mentionsSeen += 1;
     if (m.author_id === me) continue;            // never reply to itself
+    if ((m.referenced_tweets || []).some((r) => r.type === 'retweeted')) continue; // ignore retweets
     if (hasReplied(m.id)) continue;              // dedupe
     const text = mentionText(m, res.includes);
     let built = null;
     try { built = await buildReplyForText(text); } catch (e) { log('[mentions] analysis failed', m.id, e.message); }
-    if (!built) { markReplied(m.id); log('[mentions] no CA in mention', m.id, '- skipped'); continue; }
+    if (!built) built = { ca: null, analysis: { source: 'prompt' }, reply: formatNoCaPrompt() }; // reply to every mention
     if (postsToday() >= config.maxPostsPerDay) { log('[mentions] daily post cap reached, holding reply', m.id); break; }
     const out = await postTweet(built.reply, m.id);
     markReplied(m.id);
     bumpPostsToday();
     status.repliesSent += 1;
-    log(`[mentions] replied to ${m.id} about ${built.ca} (${built.analysis.source}) -> ${out?.id}`);
+    log(`[mentions] replied to ${m.id} about ${built.ca || 'no CA (prompt)'} (${built.analysis.source}) -> ${out?.id}`);
   }
 }
 

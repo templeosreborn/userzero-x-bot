@@ -18,7 +18,7 @@ function subscores(a) {
 }
 
 function why(a, max = 2) {
-  const r = (a.reasons || []).filter(Boolean).slice(0, max).map((x) => String(x).replace(/\.$/, ''));
+  const r = (a.reasons || []).filter(Boolean).slice(0, max).map((x) => cap(String(x).replace(/\.$/, '')));
   return r.length ? cap(r.join('. ')) + '.' : '';
 }
 
@@ -42,7 +42,7 @@ export function formatReply(a) {
     ]);
   }
   const head = `${t} · ${n(a.score)}/100 · ${a.status}`;
-  const src = a.source === 'live' ? 'Live analysis (not yet scanned on userzero.fun)' : null;
+  const src = null; // deep scans are presented like userzero.fun scans, no "not yet scanned" label
   return fit(null, [
     [head, subscores(a), why(a, 2), src, link],
     [head, subscores(a), why(a, 1), link],
@@ -74,4 +74,8 @@ export function formatPulse(stats) {
     link,
   ];
   return fit(null, [lines, lines.filter((l) => !String(l).startsWith('Tag me')), [`User Zero desk pulse`, `${stats.scanned} scanned · ${stats.passed} passed`, link]]);
+}
+
+export function formatNoCaPrompt() {
+  return ["Drop a Solana CA (or tag me under a CA post) and I'll scan the site's frontend, backend, and tech live.", config.siteLink].join('\n');
 }

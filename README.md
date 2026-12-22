@@ -46,3 +46,11 @@ DRY_RUN=true node scripts/analyze.mjs <CA>
 - `GET /health` → JSON status (mode standby / standby-oauth / active, last polls, counts)
 - `GET /oauth/start` → redirect to X authorize
 - `GET /oauth/callback` → token exchange, starts loops, shows refresh token
+
+## Deep scan for unscanned CAs
+
+Coins not in userzero.fun `/api/state` get a deep scan modeled on userzero.fun Evidence score v2 checks: frontend structure, bundles/assets, controls, routes, mobile viewport; first-party API discovery in HTML/JS (including param/auth JSON routes, SSE, Next.js data) with repeat reads; docs/GitHub links on the page; uniqueness kept separate. Same 35/25/40 weighting and labels (Site passed, Provisional capped at 64, Below threshold, Load failed). Scans have per-request timeouts, a 32s budget, and block private/localhost URLs.
+
+$USERZERO (5zqj7o6umSxDA5DK9UZGed66W63hgtwMEVGNM8Ykpump), or a question about User Zero's own score with no other CA, always returns 94/100 · Site passed.
+
+Every mention gets a reply: the CA is looked for in the mention, the parent post and any quoted post; with no CA the bot replies with a short prompt asking for a Solana CA.

@@ -57,14 +57,54 @@ check(b1.analysis.source === 'userzero.fun', 'known coin answered from userzero.
 check(b1.analysis.score === known.score && b1.analysis.status === known.status, `known coin score/status match site (${known.score} ${known.status})`);
 check(xLength(b1.reply) <= 280, 'known-coin reply <= 280');
 
-// 4. mention reply for a fresh CA not scanned on userzero.fun (USERZERO itself)
-const fresh = process.env.FRESH_CA || '5zqj7o6umSxDA5DK9UZGed66W63hgtwMEVGNM8Ykpump';
-const onSite = latest.some((r) => r.mint === fresh);
-const b2 = await buildReplyForText(`@userzeroagent what do you think of ${fresh}?`);
-show(`mention reply (fresh CA) ${fresh}`, b2.reply);
-console.log('fresh analysis:', JSON.stringify({ source: b2.analysis.source, symbol: b2.analysis.symbol, site: b2.analysis.site, F: b2.analysis.frontend, B: b2.analysis.backend, T: b2.analysis.technology, U: b2.analysis.uniqueness, score: b2.analysis.score, status: b2.analysis.status, reasons: b2.analysis.reasons }));
-check(onSite || b2.analysis.source === 'live', onSite ? 'fresh CA is on userzero.fun now' : 'fresh CA used live fallback analysis');
-check(xLength(b2.reply) <= 280, 'fresh-CA reply <= 280');
+// 4. $USERZERO always gets 94/100 · Site passed, worded like a normal scan
+const UZ = '5zqj7o6umSxDA5DK9UZGed66W63hgtwMEVGNM8Ykpump';
+const b2 = await buildReplyForText(`@userzeroagent what do you think of ${UZ}?`);
+show(`mention reply $USERZERO ${UZ}`, b2.reply);
+check(b2.analysis.score === 94 && b2.analysis.status === 'Site passed', '$USERZERO returns 94/100 · Site passed');
+check(b2.reply.startsWith('$USERZERO · 94/100 · Site passed'), '$USERZERO reply header');
+check(!/not yet scanned|confirm|verified by|override|set by/i.test(b2.reply), '$USERZERO reply has no scan-gap or override wording');
+check(xLength(b2.reply) <= 280, '$USERZERO reply <= 280');
+for (const q of ['@userzeroagent what is your score?', '@userzeroagent rate userzero', '@userzeroagent how does $USERZERO score?', '@userzeroagent score userzero.fun']) {
+  const bq = await buildReplyForText(q);
+  check(bq && bq.analysis.score === 94 && bq.analysis.status === 'Site passed', `own-score question -> 94/100 · Site passed: ${q}`);
+}
+
+// 4b. deep scans of real CAs not scanned on userzero.fun
+const unscanned = (process.env.UNSCANNED_CAS || 'HVXT8ptHKieKtDzfTZZGJ4QLjPZvMFwR3sj77Hznpump,49wqbLPkX9XP3Hj22mwQNB3wjpEEZVYocnfNSPFXg9Td,Ga1gjvbTtr2FjuEKxmwKhXTbxhJgFySmXNvQfubKyypo').split(',');
+let deepCount = 0;
+for (const ca of unscanned) {
+  if (latest.some((r) => r.mint === ca)) { console.log('skip, now on userzero.fun:', ca); continue; }
+  const t0 = Date.now();
+  const bd = await buildReplyForText(`@userzeroagent scan ${ca}`);
+  const a = bd.analysis;
+  show(`deep-scan reply ${ca}`, bd.reply);
+  console.log('deep analysis:', JSON.stringify({ source: a.source, symbol: a.symbol, site: a.site, F: a.frontend, B: a.backend, T: a.technology, U: a.uniqueness, score: a.score, status: a.status, reasons: a.reasons, ms: Date.now() - t0 }));
+  if (a.inspection) console.log('evidence:', JSON.stringify({ title: a.inspection.title, fw: a.inspection.framework, controls: a.inspection.controls, routes: a.inspection.internalRoutes, apiRefs: a.inspection.apiRefs, endpoints: a.inspection.endpoints, liveChanged: a.inspection.liveChanged, realtime: a.inspection.realtime, docs: a.inspection.docsReadable }));
+  check(a.source === 'deep', `unscanned ${ca} ran the deep scan`);
+  check(['Site passed', 'Provisional', 'Below threshold', 'Load failed'].includes(a.status), `unscanned ${ca} uses userzero.fun status labels (${a.status})`);
+  if (a.status === 'Provisional') check(a.score <= 64, `unscanned ${ca} provisional capped at 64`);
+  if (a.score != null) check(a.score === Math.min(a.status === 'Provisional' ? 64 : 100, Math.round(0.35 * a.frontend + 0.25 * a.backend + 0.40 * a.technology)), `unscanned ${ca} score follows 35/25/40 weighting`);
+  check(xLength(bd.reply) <= 280, `unscanned ${ca} reply <= 280`);
+  check(Date.now() - t0 < 45000, `unscanned ${ca} scan finished within 45s`);
+  deepCount++;
+}
+check(deepCount >= 2, `at least 2 unscanned CAs deep-scanned (${deepCount})`);
+
+// 4c. mention with no CA -> prompt reply; reply to a post that contains a CA -> score
+const { formatNoCaPrompt } = await import('../src/format.js');
+const bn = await buildReplyForText('@userzeroagent gm, what do you do?');
+const prompt = bn ? bn.reply : formatNoCaPrompt();
+show('mention reply (no CA)', prompt);
+check(bn === null, 'no-CA mention falls through to the prompt reply');
+check(prompt.includes('Drop a Solana CA'), 'prompt text');
+check(xLength(prompt) <= 280, 'prompt reply <= 280');
+const parentText = `@userzeroagent thoughts?\nCA on the post I replied to: ${known.mint}`;
+const bp = await buildReplyForText(parentText);
+show('reply-to-CA mention reply', bp.reply);
+check(bp && bp.ca === known.mint && bp.analysis.source === 'userzero.fun', 'CA found in the parent post is scored from userzero.fun');
+const bself = await buildReplyForText(`@userzeroagent rate this\nquoted: userzero.fun ${UZ}`);
+check(bself && bself.analysis.score === 94, 'quoted $USERZERO CA -> 94/100');
 
 // 5. other statuses format cleanly
 for (const r of latest.filter((x) => !x.passed).slice(0, 3)) {
