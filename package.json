@@ -1,0 +1,14 @@
+{
+  "name": "userzero-x-bot",
+  "version": "1.0.0",
+  "description": "@userzeroagent auto-tweet and mention-reply bot connected to userzero.fun (X API v2, OAuth 2.0 PKCE)",
+  "type": "module",
+  "private": true,
+  "engines": { "node": ">=20" },
+  "main": "src/index.js",
+  "scripts": {
+    "start": "node src/index.js",
+    "test": "node test/dry-run.mjs",
+    "analyze": "node scripts/analyze.mjs"
+  }
+}
